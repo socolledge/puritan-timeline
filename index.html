@@ -347,8 +347,13 @@
   #library .lbody { max-width: 980px; margin: 0 auto; padding: 18px 28px 60px; }
   #library .hit { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
   #library .hit mark { background: #fde68a; }
-  #library .alist { columns: 3 220px; font-size: 13.5px; }
-  #library .alist div { break-inside: avoid; padding: 2px 0; }
+  #library .alist { columns: 3 260px; column-gap: 36px; font-size: 16px; }
+  #library .alist div { break-inside: avoid; padding: 3px 0; }
+  #library .alist .lh { font-size: 26px; font-weight: 700; color: var(--accent); border-bottom: 2px solid var(--accent);
+    margin: 18px 0 6px; padding: 0 0 2px; break-after: avoid; break-inside: avoid; line-height: 1.1; }
+  #library .alist .lh:first-child { margin-top: 0; }
+  #library .alist .lk b { font-weight: 700; }
+  #library .alist .ap-src { font-size: 13px; }
   a.lk { color: var(--accent); cursor: pointer; text-decoration: none; }
   a.lk:hover { text-decoration: underline; }
   /* ---- print / PDF ---- */
@@ -2559,8 +2564,29 @@ function libAuthors() {
   const counts = {};
   for (const w of DATA.works || []) for (const a of w.authors || []) counts[a] = (counts[a] || 0) + 1;
   return (DATA.persons || []).filter(p => counts[p.id] || LIVES_SUBJECTS.has(p.id))
-    .map(p => ({ id: p.id, n: p.n, sort: p.sort_name || p.n, c: counts[p.id] || 0 }))
-    .sort((a, b) => a.sort.localeCompare(b.sort));
+    .map(p => { const k = libSurname(p); return { id: p.id, n: p.n, last: k.last, sort: k.sort, c: counts[p.id] || 0 }; })
+    .sort((a, b) => a.sort.localeCompare(b.sort, "en", { sensitivity: "base" }));
+}
+// surname for library ordering: "John Rogers of Dedham" -> Rogers; "Thomas Wentworth, Earl of Strafford" -> Wentworth;
+// monarchs ("Elizabeth I", "Mary, Queen of Scots") keep their given name.
+function libSurname(p) {
+  if (p.sort_name && p.sort_name.includes(",")) { const last = p.sort_name.split(",")[0].trim(); return { last, sort: p.sort_name }; }
+  let n = (p.n || "").replace(/\([^)]*\)/g, "").trim();
+  const given = n;
+  n = n.split(",")[0].trim();
+  n = n.replace(/\s+of\s+.*$/i, "").trim();
+  let t = n.split(/\s+/);
+  while (t.length > 1 && /^(jr\.?|sr\.?|junior|senior|the|elder|younger|[ivx]+)$/i.test(t[t.length - 1])) {
+    if (/^[ivx]+$/i.test(t[t.length - 1]) && t.length === 2) return { last: t[0], sort: given };
+    t.pop();
+  }
+  if (t.length === 1) return { last: t[0], sort: given };
+  const last = t[t.length - 1];
+  return { last, sort: last + ", " + t.slice(0, -1).join(" ") };
+}
+function libNameHTML(a) {
+  const n = esc(a.n), l = esc(a.last), i = n.lastIndexOf(l);
+  return i >= 0 ? n.slice(0, i) + "<b>" + l + "</b>" + n.slice(i + l.length) : n;
 }
 function renderLibrary() {
   const bar = document.getElementById("lbar"), body = document.getElementById("lbody");
@@ -2578,8 +2604,13 @@ function renderLibrary() {
   if (LIB.mode === "topics") { body.innerHTML = libTopicsHTML(); return; }
   if (LIB.mode === "scripture") { body.innerHTML = libScriptureHTML(); libScrollRef(); return; }
   if (LIB.mode === "authors") {
-    body.innerHTML = `<div class="ap-sec">Authors (${authors.length})</div><div class="alist">${authors.map(a =>
-      `<div><a class="lk" onclick="apOpen('${a.id}')">${esc(a.n)}</a> <span class="ap-src">${a.c ? a.c + " works" : ""}</span></div>`).join("")}</div>`;
+    let cur = "", html = "";
+    for (const a of authors) {
+      const L = (a.sort[0] || "?").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+      if (L !== cur) { cur = L; html += `<div class="lh">${esc(L)}</div>`; }
+      html += `<div><a class="lk" onclick="apOpen('${a.id}')">${libNameHTML(a)}</a> <span class="ap-src">${a.c ? a.c + " works" : ""}</span></div>`;
+    }
+    body.innerHTML = `<div class="ap-sec">Authors (${authors.length}), by surname</div><div class="alist">${html}</div>`;
   } else {
     let ws = (DATA.works || []).slice();
     if (LIB.author) ws = ws.filter(w => (w.authors || []).includes(LIB.author));
