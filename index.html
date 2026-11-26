@@ -320,6 +320,8 @@
   details.lw .y { color: var(--accent); font-weight: 600; min-width: 40px; }
   details.lw .chip { font-size: 10.5px; padding: 1px 7px; border-radius: 10px; background: #efe9fb; color: var(--accent); white-space: nowrap; }
   details.lw .lwbody { padding: 2px 0 12px 22px; }
+  .attrib { font-size: 13px; margin: 4px 0; padding: 4px 8px; border-left: 3px solid #b45309; background: rgba(180,83,9,.07); }
+  .attrib b { color: #b45309; font-weight: 650; }
   details.lw a.txt { font-size: 11.5px; color: var(--accent); text-decoration: none; margin-left: 6px; white-space: nowrap; font-style: normal; }
   details.lw a.txt:hover { text-decoration: underline; }
   .wtags { margin: 6px 0 2px; display: flex; flex-wrap: wrap; gap: 5px; }
@@ -1022,11 +1024,15 @@ function showDetail(ev) {
   const authored = ev.lane === livesLaneId
     ? ev.people.filter(p => p.role === "subject").map(p => {
         const ws = worksBy(p.id);
-        const wa = worksAbout(p.id);
+        const wa = worksAbout(p.id), wm = worksMisattributed(p.id);
+        const role = w => (w.related.find(r => r.id === p.id) || {}).role;
         return (ws.length ? `<h4>Works by ${esc(p.n)} (${ws.length})</h4>${ws.map(w => workHTML(w)).join("")}` : "")
           + (wa.length ? `<h4>Works about ${esc(p.n)} (${wa.length})</h4>
-              <div style="color:var(--muted);font-size:12px;margin:-2px 0 4px">Not by ${esc(p.n)}: written about him, or falsely attributed to him.</div>
-              ${wa.map(w => workHTML(w, (w.related.find(r => r.id === p.id) || {}).role)).join("")}` : "");
+              <div style="color:var(--muted);font-size:12px;margin:-2px 0 4px">Not by ${esc(p.n)}: written about him, or with his name attached in another role.</div>
+              ${wa.map(w => workHTML(w, role(w))).join("")}` : "")
+          + (wm.length ? `<h4>Disputed or misattributed works (${wm.length})</h4>
+              <div style="color:var(--muted);font-size:12px;margin:-2px 0 4px">${MISATTR_BLURB(p.n)}</div>
+              ${wm.map(w => workHTML(w, role(w))).join("")}` : "");
       }).join("") : "";
   const tags = ev.tags.map(t => `<span class="badge">${esc(t)}</span>`).join(" ");
   const sources = ev.sources.map(s =>
@@ -1070,13 +1076,26 @@ function worksBy(pid) {
   return (DATA.works || []).filter(w => (w.authors || []).includes(pid))
     .sort((a, b) => (a.year || 9999) - (b.year || 9999) || a.title.localeCompare(b.title));
 }
-// Works linked to a person in some role other than author (about him, attributed to him)
+// Roles for works catalogued under a person who did not write them (forgeries, namesakes, mistaken headings)
+const MISATTR_ROLES = new Set(["misattributed", "attributed"]);
+const MISATTR_BLURB = n => `Catalogued under ${esc(n)} at some point, but probably not his. Listed here so that readers looking for them can see why they are not among his works, and kept as placeholders in case the attribution is ever confirmed.`;
+const byYearTitle = (a, b) => (a.year || 9999) - (b.year || 9999) || a.title.localeCompare(b.title);
+function worksMisattributed(pid) {
+  return (DATA.works || []).filter(w => (w.related || []).some(r => r.id === pid && MISATTR_ROLES.has(r.role))).sort(byYearTitle);
+}
+// Works linked to a person in some other role (about him, licensed or commended by him)
 function worksAbout(pid) {
-  return (DATA.works || []).filter(w => (w.related || []).some(r => r.id === pid))
-    .sort((a, b) => (a.year || 9999) - (b.year || 9999) || a.title.localeCompare(b.title));
+  return (DATA.works || []).filter(w => {
+    const rs = (w.related || []).filter(r => r.id === pid);
+    return rs.length && !rs.some(r => MISATTR_ROLES.has(r.role));
+  }).sort(byYearTitle);
+}
+function attribHTML(w) {
+  return w.attrib_note ? `<div class="attrib"><b>Attribution:</b> ${esc(w.attrib_note)}</div>` : "";
 }
 function workHTML(w, relRole) {
   const body = [];
+  if (w.attrib_note) body.push(attribHTML(w));
   if (w.full_title) body.push(`<div class="wlbl">Title page</div>
     <div class="xcerpt"><blockquote>${esc(w.full_title)}</blockquote></div>`);
   if (w.summary) body.push(w.summary_kind === "quote"
@@ -2378,7 +2397,7 @@ function apWorkItem(w, opts) {
   return `<details class="lw" id="${id}" data-title="${esc(w.title).replace(/"/g, "&quot;")}" ontoggle="if(this.open) apLoadSummary(this)">
     <summary><span class="y">${w.year || "—"}</span><span><i>${esc(w.title)}</i>${by ? ` <span class="ap-src">· ${by}</span>` : ""}${w.text_url || w.modern_url ? ` <a class="txt" href="${esc(w.text_url || w.modern_url)}" title="Read the text (opens a new tab)" onclick="event.preventDefault(); event.stopPropagation(); window.open(this.href, '_blank', 'noopener')">text ↗</a>` : ""}</span>
     <span class="chip" data-chip style="display:none">full summary</span></summary>
-    <div class="lwbody">${w.summary ? `<div style="font-size:13.5px"><span class="ap-src">At a glance:</span> ${esc(w.summary_kind === "quote" ? "“" + w.summary + "”" : w.summary)}</div>` : ""}
+    <div class="lwbody">${attribHTML(w)}${w.summary ? `<div style="font-size:13.5px"><span class="ap-src">At a glance:</span> ${esc(w.summary_kind === "quote" ? "“" + w.summary + "”" : w.summary)}</div>` : ""}
       <div class="wtags">${wtagsHTML(w)}</div>
       <div class="ap-md" data-long style="padding-left:0"></div>
       <div class="ap-src">${[w.text_url ? `<a href="${esc(w.text_url)}" target="_blank" rel="noopener">${w.modern_url ? "Original edition" : "Read the text"} ↗</a>` : "",
@@ -2439,9 +2458,13 @@ async function apTagSave(box, kind, change, msg) {
   document.querySelectorAll("details.lw").forEach(d => { if (d.dataset.title === t) { const b = d.querySelector(".wtags"); if (b) b.innerHTML = wtagsHTML(w); } });
 }
 function apWorks(pid) {
-  const ws = worksBy(pid);
-  if (!ws.length) return `<div class="ap-sec">Works</div><div class="pr-empty">No printed works recorded for ${esc(pName(pid))}.</div>`;
-  return `<div class="ap-sec">Works (${ws.length}) · expand a title for its summary</div>${ws.map(w => apWorkItem(w)).join("")}`;
+  const ws = worksBy(pid), wa = worksAbout(pid), wm = worksMisattributed(pid);
+  const main = ws.length
+    ? `<div class="ap-sec">Works (${ws.length}) · expand a title for its summary</div>${ws.map(w => apWorkItem(w)).join("")}`
+    : `<div class="ap-sec">Works</div><div class="pr-empty">No printed works recorded for ${esc(pName(pid))}.</div>`;
+  return main
+    + (wa.length ? `<div class="ap-sec" style="margin-top:22px">Works about ${esc(pName(pid))} (${wa.length})</div>${wa.map(w => apWorkItem(w)).join("")}` : "")
+    + (wm.length ? `<div class="ap-sec" style="margin-top:22px">Disputed or misattributed works (${wm.length})</div><div class="ap-src" style="margin:-2px 0 6px">${MISATTR_BLURB(pName(pid))}</div>${wm.map(w => apWorkItem(w)).join("")}` : "");
 }
 async function apLoadWorkFlags(pid) {
   if (!sb) return;
@@ -2617,7 +2640,9 @@ function renderLibrary() {
     if (LIB.decade) ws = ws.filter(w => w.year && Math.floor(w.year / 10) * 10 === +LIB.decade);
     ws.sort((a, b) => (a.year || 9999) - (b.year || 9999) || a.title.localeCompare(b.title));
     const shown = ws.slice(0, 400);
-    body.innerHTML = `<div class="ap-sec">Works (${ws.length}${ws.length > 400 ? ", first 400 shown; narrow by author or decade" : ""})</div>${shown.map(w => apWorkItem(w, { showAuthor: true })).join("")}`;
+    const wm = LIB.author ? worksMisattributed(LIB.author).filter(w => !LIB.decade || (w.year && Math.floor(w.year / 10) * 10 === +LIB.decade)) : [];
+    body.innerHTML = `<div class="ap-sec">Works (${ws.length}${ws.length > 400 ? ", first 400 shown; narrow by author or decade" : ""})</div>${shown.map(w => apWorkItem(w, { showAuthor: true })).join("")}`
+      + (wm.length ? `<div class="ap-sec" style="margin-top:22px">Disputed or misattributed works (${wm.length})</div><div class="ap-src" style="margin:-2px 0 6px">${MISATTR_BLURB(pName(LIB.author))}</div>${wm.map(w => apWorkItem(w)).join("")}` : "");
   }
 }
 function libTopicCounts() {
