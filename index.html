@@ -580,6 +580,7 @@ function evDateLabel(ev) {
   let s;
   if (ev.sp === "circa") s = "c. " + Math.round((isoY(ev.se) + isoY(ev.sl)) / 2);
   else if (ev.sp === "range") s = `${ev.se.slice(0,4)}–${ev.sl.slice(0,4)}`;
+  else if (ev.sp === "floruit") s = "fl. " + prettyDate(ev.se, "year");
   else s = prettyDate(ev.se, ev.sp);
   if (!ev.span) return s;
   let e;
